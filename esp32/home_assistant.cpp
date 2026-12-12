@@ -25,7 +25,16 @@ static String hex(const uint8_t *bytes, size_t length) {
 }
 
 static String profileKey(const Profile &p) {
-  if (p.record.isLong()) return "2ano4_" + hex(p.record.address, 5);
+  if (p.record.isLong()) {
+    const uint32_t pfx = (uint32_t(p.record.prefix[0]) << 24) |
+                         (uint32_t(p.record.prefix[1]) << 16) |
+                         (uint32_t(p.record.prefix[2]) << 8) |
+                         p.record.prefix[3];
+    if (pfx == 0xC0D786D0) return "cellier";
+    if (pfx == 0x70145359) return "dressing";
+    if (pfx != 0) return "2ano4_" + hex(p.record.prefix, 4);
+    return "2ano4_" + hex(p.record.address, 5);
+  }
   return "gdansk_" + hex(p.record.address, 5) + "_" + hex(p.record.prefix, 4);
 }
 
@@ -144,7 +153,19 @@ static bool profileConfig(Profile &p) {
   const String key = profileKey(p), id = gateway + "_" + key;
   const String root = base + "/" + key;
   JsonDocument doc;
-  const String name = p.record.isLong() ? String("Inspire 2ANO4") : "Inspire " + hex(p.record.prefix, 4);
+  String name;
+  if (p.record.isLong()) {
+    const uint32_t pfx = (uint32_t(p.record.prefix[0]) << 24) |
+                         (uint32_t(p.record.prefix[1]) << 16) |
+                         (uint32_t(p.record.prefix[2]) << 8) |
+                         p.record.prefix[3];
+    if (pfx == 0xC0D786D0) name = "Cellier";
+    else if (pfx == 0x70145359) name = "Dressing";
+    else if (pfx != 0) name = "Inspire " + hex(p.record.prefix, 4);
+    else name = "Inspire 2ANO4";
+  } else {
+    name = "Inspire " + hex(p.record.prefix, 4);
+  }
   metadata(doc, id, name);
   doc["device"]["via_device"] = gateway;
   doc["device"]["model"] = p.record.isLong() ? LongFrame::Protocol : "Gdansk RF profile";
@@ -217,8 +238,14 @@ void message(const char *topic, const uint8_t *input, size_t size) {
       if (power && !(p.record.has(Gdansk::On) && p.record.has(Gdansk::Off))) return;
       String reason;
       const char *protocol = p.record.isLong() ? LongFrame::Protocol : "gdansk_inspire";
+      String payloadStr;
+      if (p.record.isLong() && (p.record.prefix[0] || p.record.prefix[1] || p.record.prefix[2] || p.record.prefix[3])) {
+        payloadStr = hex(p.record.prefix, 4) + hex(p.record.packets[i], 8);
+      } else {
+        payloadStr = hex(p.record.packets[i], p.record.payloadSize());
+      }
       if (sendRf(protocol, hex(p.record.address, 5).c_str(), p.record.isLong() ? 150 : 50,
-                 hex(p.record.packets[i], p.record.payloadSize()).c_str(), reason)) {
+                 payloadStr.c_str(), reason)) {
         if (power) { p.power = Command(i); p.statePending = true; }
       } else if (Serial) Serial.println("Rejected HA TX: " + reason);
       return;
@@ -246,9 +273,9 @@ void receive(const uint8_t address[5], const uint8_t packet[12],
   reportPress(Learning::observe(address, packet, frame, window.enabled, rssi, millis()));
 }
 
-void receiveLong(const uint8_t address[5], const uint8_t packet[8], int rssi) {
+void receiveLong(const uint8_t address[5], const uint8_t *packet, size_t length, int rssi) {
   if (window.expire(millis())) learningPending = true;
-  reportPress(Learning::observeLong(address, packet, window.enabled, rssi, millis()));
+  reportPress(Learning::observeLong(address, packet, length, window.enabled, rssi, millis()));
 }
 
 bool scanRequested() {

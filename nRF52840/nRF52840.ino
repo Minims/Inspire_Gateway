@@ -304,11 +304,20 @@ void handleTxCommand(char *save) {
   listenOn(preferredProtocol);
 }
 
-void handleCommand(char *line) {
+void handleCommand(char *line, bool fromUsb) {
   char *save = nullptr;
   char *command = strtok_r(line, " ", &save);
   if (!command || !*command) return;
-  if (!strcasecmp(command, "TX")) {
+  if (fromUsb && !strcasecmp(command, "STATUS")) {
+    emitLine(false,
+             "STATUS firmware=inspire-gateway part=%08lX uptime_ms=%lu "
+             "hfclk=%08lX radio_state=%lu rx=%lu tx=%lu scan=%u",
+             (unsigned long)NRF_FICR->INFO.PART, (unsigned long)millis(),
+             (unsigned long)NRF_CLOCK->HFCLKSTAT,
+             (unsigned long)NRF_RADIO->STATE,
+             (unsigned long)receivedPackets, (unsigned long)transmittedPackets,
+             unsigned(scanEnabled));
+  } else if (!strcasecmp(command, "TX")) {
     handleTxCommand(save);
   } else if (!strcasecmp(command, "SCAN")) {
     const char *mode = strtok_r(nullptr, " ", &save);
@@ -334,7 +343,7 @@ void processInput(Stream &stream, InputState &state) {
     if (c == '\n') {
       if (!state.overflow) {
         state.line[state.length] = 0;
-        handleCommand(state.line);
+        handleCommand(state.line, &stream == &Serial);
       }
       state.length = 0;
       state.overflow = false;

@@ -1,6 +1,6 @@
 # Inspire Gateway nRF52840 RF modem
 
-The nRF52840 is the RF modem. The ESP32-C3 owns light profiles, repeat
+The nRF52840 is the RF modem. The ESP32-C6 owns light profiles, repeat
 quantities, Wi-Fi, MQTT, UI, and persistent storage. Most plugins pass complete
 payloads unchanged. A plugin may also expand a compact action fingerprint when
 the physical protocol requires a much longer encoded frame, as
@@ -71,9 +71,9 @@ src/protocols/dogy_1.h     -> protocol=dogy_1
 ## Wiring
 
 ```text
-XIAO ESP32-C3 D9 / GPIO9 TX   -> nRF52840 P0.06 RX
-XIAO ESP32-C3 D10 / GPIO10 RX <- nRF52840 P0.08 TX
-XIAO ESP32-C3 GND             <-> nRF52840 GND
+ESP32-C6 SuperMini TX / GPIO16 -> nRF52840 P0.06 RX
+ESP32-C6 SuperMini RX / GPIO17 <- nRF52840 P0.08 TX
+ESP32-C6 SuperMini GND         <-> nRF52840 GND
 ```
 
 On the Nice!Nano-compatible Pro Micro header, P0.06 is the top-left signal pin
@@ -110,7 +110,7 @@ The nRF activates the named plugin, prepares and sends its RF frame, and then
 listens using the same plugin. Dual-channel scanning resumes after TX if enabled. At cold boot, the registry default is
 `gdansk_inspire` and reception begins immediately.
 
-The nRF sends **no command responses**: no READY, OK, TX_START, TX_DONE, status,
+On hardware UART, the nRF sends **no command responses**: no READY, OK, TX_START, TX_DONE, status,
 or errors. Invalid commands are silently ignored. The ESP must wait long enough
 before sending another command:
 
@@ -120,6 +120,47 @@ wait_ms >= repeat * protocol_interval_ms + 5
 
 For `gdansk_inspire`, 50 repeats need at least 201 ms; 210 ms is convenient.
 For `2ANO4-25W2R4G`, 150 repeats need at least 516 ms; 525 ms is convenient.
+
+### USB health check
+
+Recorded results for the connected SuperMini: [test report](TEST_MATERIEL.md).
+
+With the nRF disconnected from the ESP32 and connected directly by USB, open
+its serial port at 921600 baud and send `STATUS` followed by a newline:
+
+```text
+STATUS firmware=inspire-gateway part=00052840 uptime_ms=12345 hfclk=00010001 radio_state=3 rx=0 tx=0 scan=0
+```
+
+This is an example, not a recorded hardware result. `part=00052840` identifies
+the silicon; increasing uptime confirms the main loop is running.
+`hfclk=00010001` means the high-frequency crystal oscillator is running.
+`radio_state=3` means RX; a transient state during packet handling is possible.
+`rx` and `tx` count packets since boot. The reply is USB-only; sending `STATUS`
+on the ESP UART produces no reply and does not change reception.
+
+Send `SCAN ON`, press a supported Inspire remote several times, then send
+`STATUS` again. `RX protocol=...` lines and a rising `rx` count demonstrate
+reception. Use `SCAN OFF` to return to the default channel after the test.
+Neither STATUS nor scanning transmits RF. Without a known compatible remote,
+silence does not prove a defective radio; this check does not verify TX range
+or the inter-board UART wiring.
+
+An automated USB smoke test checks two STATUS replies, increasing uptime,
+the chip ID, the crystal oscillator and RX state without transmitting RF:
+
+```sh
+uv run --with pyserial==3.5 python tests/nrf_usb.py /dev/cu.usbmodemXXXX
+```
+
+Run from the repository root, replacing the port with the actual application
+port (it can change after flashing). This test requires the board and this
+firmware; the C++ tests below run without hardware.
+
+If the Mac mounts a `NICENANO` disk containing `INFO_UF2.TXT`, the board is in
+its bootloader, not running this application. Save `CURRENT.UF2` and
+`INFO_UF2.TXT` before flashing. The Feather build below uses S140 6.1.1; verify
+the version in `INFO_UF2.TXT`. Do not burn a Feather bootloader onto a SuperMini.
 
 ### USB-only capture diagnostics
 
@@ -214,9 +255,9 @@ value and is not a modem default.
 Tested with Adafruit nRF52 Boards core 1.7.0:
 
 ```sh
-arduino-cli compile --fqbn adafruit:nrf52:feather52840 Inspire_Gateway/nRF52840
+arduino-cli compile --fqbn adafruit:nrf52:feather52840 nRF52840
 arduino-cli upload -p /dev/ttyACM0 \
-  --fqbn adafruit:nrf52:feather52840 Inspire_Gateway/nRF52840
+  --fqbn adafruit:nrf52:feather52840 nRF52840
 ```
 
 To run the Gdansk and 2ANO4 press-filter regression tests from the repository root:

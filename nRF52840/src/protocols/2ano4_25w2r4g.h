@@ -6,6 +6,7 @@
 
 #include "protocol_interface.h"
 #include "long_frame_press_filter.h"
+#include "alex_remotes_frames.h"
 
 // Experimental plugin for the remote researched under FCC ID
 // 2ANO4-25W2R4G. The identifier is a convenient protocol name; the measured
@@ -199,6 +200,7 @@ struct Fcc2ano425w2r4gProtocol {
 
   static bool acceptsPayload(const uint8_t *payload, size_t payloadLength) {
     return payloadLength == RADIO_FRAME_BYTES ||
+           (payloadLength == 12 && AlexRemotes::findFrame188(payload, payload + 4) != nullptr) ||
            (payloadLength == ACTION_BYTES &&
             expandKnownAction(nullptr, payload));
   }
@@ -208,6 +210,14 @@ struct Fcc2ano425w2r4gProtocol {
     Packet &value = packet(buffer);
     if (payloadLength == RADIO_FRAME_BYTES) {
       memcpy(value.bytes, payload, RADIO_FRAME_BYTES);
+    } else if (payloadLength == 12) {
+      const uint8_t *frame = AlexRemotes::findFrame188(payload, payload + 4);
+      if (frame) {
+        memcpy(value.bytes, frame, RADIO_FRAME_BYTES);
+      } else {
+        memcpy(value.bytes, onTemplate(), RADIO_FRAME_BYTES);
+        writeBits(value.bytes, TX_ACTION_BIT_OFFSET, payload + 4, ACTION_BYTES * 8);
+      }
     } else {
       memcpy(value.bytes, onTemplate(), RADIO_FRAME_BYTES);
       if (payloadLength == ACTION_BYTES &&
@@ -255,18 +265,18 @@ struct Fcc2ano425w2r4gProtocol {
 
   static ReceivedPacketView receivedPacket(const RadioPacketBuffer &buffer) {
     const Packet &value = packet(buffer);
-    // Reject internal false locks: the long payload contains address-like
-    // patterns, but a true frame start has this fixed prefix before the action.
-    if (memcmp(value.bytes, onTemplate(), RX_ACTION_BIT_OFFSET / 8) != 0)
+    // Reject internal false locks: all valid 2ANO4 frames start with bytes 0..74 identical to onTemplate().
+    if (memcmp(value.bytes, onTemplate(), 75) != 0)
       return {0, 0, value.bytes};
-    static uint8_t action[ACTION_BYTES];
-    readBits(value.bytes, RX_ACTION_BIT_OFFSET, action, ACTION_BYTES * 8);
-    return {ACTION_BYTES, 0, action};
+    static uint8_t rxPayload[12];
+    memcpy(rxPayload, value.bytes + 100, 4);
+    readBits(value.bytes, RX_ACTION_BIT_OFFSET, rxPayload + 4, ACTION_BYTES * 8);
+    return {12, 0, rxPayload};
   }
 
   static bool forwardRx(const ReceivedPacketView &frame, bool firstInBurst, uint32_t nowUs) {
     static LongFrame::PressFilter filter;
-    return filter.forward(frame.payload, firstInBurst, nowUs);
+    return filter.forward(frame.payload, frame.length, firstInBurst, nowUs);
   }
 
   static const RadioProtocol &plugin() {

@@ -4,7 +4,7 @@
 
 namespace GatewayConfig {
 
-// Hardware UART between the nRF52840 and ESP32-C3.
+// Hardware UART between the nRF52840 and ESP32-C6.
 // This generic board is compiled with the Feather nRF52840 variant, where:
 //   Arduino D11 -> physical nRF P0.06 -> nRF RX (connect to ESP TX)
 //   Arduino D12 -> physical nRF P0.08 -> nRF TX (connect to ESP RX)

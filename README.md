@@ -165,11 +165,11 @@ The complete list of captured commands is in
 
 ## Required Hardware
 
-- [Seeed Studio XIAO ESP32-C3 - Aliexpress Link](https://s.click.aliexpress.com/e/_c2wn9qFF)
+- ESP32-C6 SuperMini (this configuration)
 - [Nice!Nano/Pro Micro nRF52840 - Aliexpress Link](https://s.click.aliexpress.com/e/_c4ndoKkH)
-- [3 x jumper wires Female/Female - Aliexpress Link](https://s.click.aliexpress.com/e/_c4oNRSyl)
+- 4 short jumper wires for UART, ground and power
 - External 2.4 GHz antenna for the nRF52840 (recommended for better range)
-- 2 x USB Cable
+- 1 USB data cable for normal use; test each board separately over USB first
 
 > [!TIP]
 > I added an external 2.4 GHz antenna to the nRF52840 board to improve its
@@ -183,16 +183,24 @@ The complete list of captured commands is in
 
 ### Wiring
 
-| XIAO ESP32-C3 | Direction | nRF52840 |
+| ESP32-C6 SuperMini | Direction | nRF52840 |
 |---|---:|---|
-| D9 / GPIO9 TX | → | P0.06 RX (D3 header position) |
-| D10 / GPIO10 RX | ← | P0.08 TX (D2 header position) |
+| TX / GPIO16 | → | P0.06 RX (D3 header position) |
+| RX / GPIO17 | ← | P0.08 TX (D2 header position) |
 | GND | ↔ | GND |
 
+For single-USB power, connect C6 **5V → nRF RAW only if the regulator on your
+exact board accepts 5 V**. Never connect 5 V to VCC or a GPIO. Disconnect the
+inter-board wiring before powering/testing the nRF separately over USB.
+The two boards do not have matching headers: do not stack them pin-for-pin.
+
 The inter-board UART runs at **921600 baud, 8N1**.
-The ESP32 firmware uses GPIO9 for TX and GPIO10 for RX. The nRF52840 firmware
+The ESP32 firmware uses GPIO16 for TX and GPIO17 for RX. The nRF52840 firmware
 is compiled with the Adafruit Feather nRF52840 variant, where Arduino pin 11
 maps to physical P0.06 and Arduino pin 12 maps to physical P0.08.
+
+The original XIAO ESP32-C3 wiring used RX=10 and TX=9; restore those values in
+`esp32/config.h` if building for that original board.
 
 ## Configuration
 
@@ -371,12 +379,15 @@ USB logging is skipped entirely when no terminal is connected, so a closed
 serial monitor cannot delay MQTT publication.
 
 The nRF52840 USB serial port runs at **921600 baud** and mirrors RF reception.
-Its `DUMP_RX`, `DUMP_RX_ALL`, and `DUMP_RX_STOP` commands are documented in
+Its USB-only `STATUS` health report and `DUMP_RX` capture commands are documented in
 [nRF52840/README.md](nRF52840/README.md).
 
 ## Building and flashing
 
-### ESP32-C3
+### ESP32-C6 SuperMini
+
+In Arduino IDE select **ESP32C6 Dev Module** and **USB CDC On Boot: Enabled**.
+This keeps USB diagnostics off GPIO16/17, which are used by the nRF UART.
 
 Requirements:
 
@@ -385,9 +396,9 @@ Requirements:
 - PubSubClient 2.8
 
 ```sh
-arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C3 esp32
+arduino-cli compile --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc esp32
 arduino-cli upload \
-  --fqbn esp32:esp32:XIAO_ESP32C3 \
+  --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc \
   --port /dev/ttyACM0 \
   esp32
 ```

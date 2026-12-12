@@ -22,9 +22,10 @@ struct Record {
   bool has(Command c) const { return c < Gdansk::Other && (mask & (1u << c)); }
   bool isLong() const { return version == LongFrameV1; }
   unsigned payloadSize() const { return isLong() ? 8 : 12; }
-  bool matches(RecordFormat format, const uint8_t addr[5], const uint8_t *payload) const {
-    return version == format && !memcmp(address, addr, 5) &&
-           (isLong() || !memcmp(prefix, payload, 4));
+  bool matches(RecordFormat format, const uint8_t addr[5], const uint8_t *pfx) const {
+    if (version != format || memcmp(address, addr, 5) != 0) return false;
+    if (!pfx) return isLong();
+    return !memcmp(prefix, pfx, 4);
   }
   bool valid() const;
 };
@@ -56,8 +57,13 @@ struct Window {
 };
 constexpr unsigned Capacity = 16;
 extern Profile profiles[Capacity];
-void begin();
-Profile *observeLong(const uint8_t addr[5], const uint8_t payload[8], bool learning, int rssi, uint32_t now);
+void begin(bool preseed = true);
+Profile *observeLong(const uint8_t addr[5], const uint8_t *payload, unsigned length,
+                     bool learning, int rssi, uint32_t now);
+inline Profile *observeLong(const uint8_t addr[5], const uint8_t payload[8],
+                            bool learning, int rssi, uint32_t now) {
+  return observeLong(addr, payload, 8, learning, rssi, now);
+}
 Profile *observe(const uint8_t addr[5], const uint8_t payload[12],
                  const Gdansk::Fields &frame, bool learning, int rssi, uint32_t now);
 }

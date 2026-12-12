@@ -1,5 +1,5 @@
 /*
- * Inspire Gateway ESP32-C3 controller.
+ * Inspire Gateway ESP32-C6 controller.
  *
  * The ESP owns Wi-Fi, MQTT, Home Assistant discovery, validation, and decoding.
  * The nRF52840 is a runtime-plugin RF modem.
@@ -18,6 +18,10 @@
 #include "config.h"
 #include "home_assistant.h"
 #include "web_ui.h"
+
+#if defined(CONFIG_IDF_TARGET_ESP32C6) && !ARDUINO_USB_CDC_ON_BOOT
+#error "Enable USB CDC On Boot: UART0 shares GPIO16/17 with the nRF link."
+#endif
 
 using namespace GatewayConfig;
 
@@ -281,11 +285,11 @@ void handleNrfLine(char *line) {
   const auto frame = protocolShape ? Gdansk::decode(address, payload) : Gdansk::Fields{};
   const bool crcOk = protocolShape && frame.valid();
 
-  // The 2ANO4 modem has already checked the fixed 107-byte frame prefix.
-  // Only the documented address and exact action tokens identify this codebook.
+  // The 2ANO4 modem checks the common 75-byte leader and returns 12 bytes
+  // (4-byte remote identifier + 8-byte action).
   const bool longShape = protocolText && !strcmp(protocolText, LongFrame::Protocol) &&
-                         payloadLength == 8 && s1 == 0 && !memcmp(address, LongFrame::Address, 5);
-  const auto longAction = longShape ? Learning::longCommand(payload) : Gdansk::Other;
+                         (payloadLength == 12 || payloadLength == 8) && s1 == 0 && !memcmp(address, LongFrame::Address, 5);
+  const auto longAction = longShape ? Learning::longCommand(payloadLength == 12 ? payload + 4 : payload) : Gdansk::Other;
   const bool longValid = longAction != Gdansk::Other;
 
   JsonDocument document;
@@ -333,7 +337,7 @@ void handleNrfLine(char *line) {
   if (HA_DISCOVERY_ENABLED) {
     HomeAssistant::sampleRf(rssi);
     if (crcOk) HomeAssistant::receive(address, payload, frame, rssi);
-    else if (longValid) HomeAssistant::receiveLong(address, payload, rssi);
+    else if (longValid) HomeAssistant::receiveLong(address, payload, payloadLength, rssi);
   }
 }
 
@@ -703,7 +707,7 @@ void setup() {
   // Drop diagnostic output under backpressure instead of waiting in RX/TX.
   Serial.setTxTimeoutMs(0);
   delay(100);
-  if (Serial) Serial.println("Inspire Gateway ESP32-C3 starting");
+  if (Serial) Serial.println("Inspire Gateway ESP32-C6 starting");
 
   loadRuntimeConfig();
   Serial1.begin(NRF_UART_BAUD, SERIAL_8N1, NRF_UART_RX_PIN, NRF_UART_TX_PIN);

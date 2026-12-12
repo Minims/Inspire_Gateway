@@ -1,6 +1,6 @@
-# Inspire Gateway ESP32-C3 controller
+# Inspire Gateway ESP32-C6 controller
 
-The ESP32-C3 owns credentials, MQTT, light commands, RF payload validation, and
+The ESP32-C6 owns credentials, MQTT, light commands, RF payload validation, and
 decoding. The nRF52840 filters repeated radio packets before forwarding them over UART.
 
 ## Configure
@@ -111,12 +111,14 @@ to work, including manual transmission from the web page.
 Both boards use 3.3 V logic and must share ground:
 
 ```text
-XIAO ESP32-C3 D9 / GPIO9 TX  -> nRF52840 P0.06 RX
-XIAO ESP32-C3 D10 / GPIO10 RX <- nRF52840 P0.08 TX
-XIAO ESP32-C3 GND            <-> nRF52840 GND
+ESP32-C6 SuperMini TX / GPIO16 -> nRF52840 P0.06 RX
+ESP32-C6 SuperMini RX / GPIO17 <- nRF52840 P0.08 TX
+ESP32-C6 SuperMini GND         <-> nRF52840 GND
 ```
 
 UART is fixed at 921600 baud, 8N1 by default.
+
+For power and stacking precautions, see the [main wiring guide](../README.md#wiring).
 
 ## MQTT TX command
 
@@ -199,10 +201,12 @@ Required Arduino libraries:
 - PubSubClient 2.8
 - ArduinoJson 7.x
 
-Tested to compile with ESP32 Arduino core 3.3.12:
+Build with ESP32 Arduino core 3.3.12. Select **ESP32C6 Dev Module** and enable
+**USB CDC On Boot**; otherwise USB diagnostics would use the same GPIO16/17 as
+the modem link, and this firmware deliberately refuses that C6 configuration:
 
 ```sh
-arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32C3 esp32
+arduino-cli compile --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc esp32
 ```
 
 USB Serial diagnostics use 115200 baud. The nRF UART uses 921600 baud.
@@ -220,9 +224,9 @@ It exercises both documented Gdansk profiles and all seven 2ANO4 action
 fingerprints, including mixed-protocol storage, write failures and reloads. It also checks duplicate suppression, counter and timer wrap, and
 learning expiry.
 
-On the XIAO ESP32-C3, select the Espressif USB Serial/JTAG port and leave
+On the ESP32-C6 SuperMini, select the Espressif USB Serial/JTAG port and leave
 **Erase All Flash Before Sketch Upload** disabled. If the upload verifies but
 the serial console prints `waiting for download`, press RESET with BOOT
 released. With esptool 5, a read-only chip command followed by a watchdog reset
 can also start the application without writing flash again. See
-[Espressif's USB Serial/JTAG troubleshooting guide](https://docs.espressif.com/projects/esptool/en/latest/esp32c3/troubleshooting.html#leaving-download-mode-in-usb-serial-jtag-mode).
+[Espressif's USB Serial/JTAG troubleshooting guide](https://docs.espressif.com/projects/esptool/en/latest/esp32c6/troubleshooting.html#leaving-download-mode-in-usb-serial-jtag-mode).

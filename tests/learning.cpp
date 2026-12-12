@@ -14,7 +14,7 @@ int main() {
   std::string line;
   uint32_t now = 1;
   unsigned seen = 0;
-  begin();
+  begin(false);
   for (std::smatch m; std::getline(captures, line);) {
     if (!std::regex_search(line, m, pattern)) continue;
     std::array<uint8_t, 12> packet{};
@@ -42,7 +42,7 @@ int main() {
   }
   assert(seen == 12 && Preferences::records.size() == 2);
   for (auto &p : profiles) p = {};
-  begin();
+  begin(false);
   assert(profiles[0].record.mask == 0x7f);
   assert(profiles[1].record.mask == 0x2f);
   // The documented long-frame codebook shares one logical profile and coexists
@@ -57,7 +57,7 @@ int main() {
     assert(found->record.valid() && found->record.payloadSize() == 8);
   }
   for (auto &slot : profiles) slot = {};
-  begin();
+  begin(false);
   assert(profiles[2].record.isLong() && profiles[2].record.mask == 0x7f);
   assert(profiles[0].record.mask == 0x7f && !profiles[0].record.isLong());
   assert(observeLong(LongFrame::Address, LongFrame::Fingerprints[1], false, -45, now) == &profiles[2]);

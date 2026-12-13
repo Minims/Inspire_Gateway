@@ -1,6 +1,7 @@
 #pragma once
 
-#include <Arduino.h>
+#include <stddef.h>
+#include <stdint.h>
 
 // The 2ANO4 capture contains a long static frame. Keep one shared DMA-safe
 // buffer large enough for that protocol while smaller plugins use only the

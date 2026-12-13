@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Arduino.h>
+#include <stdio.h>
 #include <nrf.h>
 #include <string.h>
 
@@ -226,7 +226,7 @@ struct Fcc2ano425w2r4gProtocol {
     }
   }
 
-  static void transmitHardwarePacket(void *packetPointer) {
+  static void startHardwarePacket(void *packetPointer) {
     NRF_RADIO->PACKETPTR = reinterpret_cast<uint32_t>(packetPointer);
     NRF_RADIO->EVENTS_READY = 0;
     NRF_RADIO->EVENTS_END = 0;
@@ -234,11 +234,15 @@ struct Fcc2ano425w2r4gProtocol {
     NRF_RADIO->SHORTS = RADIO_SHORTS_READY_START_Msk |
                         RADIO_SHORTS_END_DISABLE_Msk;
     NRF_RADIO->TASKS_TXEN = 1;
+  }
+
+  static void transmitHardwarePacket(void *packetPointer) {
+    startHardwarePacket(packetPointer);
     while (!NRF_RADIO->EVENTS_END) {}
     while (!NRF_RADIO->EVENTS_DISABLED) {}
   }
 
-  static void transmitPrepared(RadioPacketBuffer &buffer) {
+  static uint8_t *configureWake() {
     // The real remote sends an 87-bit wake/AGC leader before its normal
     // 16-bit preamble and 40-bit address. A previous experiment embedded the
     // real preamble inside one larger dummy packet; a packet receiver cannot
@@ -257,7 +261,11 @@ struct Fcc2ano425w2r4gProtocol {
         (4UL << RADIO_PCNF1_BALEN_Pos) |
         (RADIO_PCNF1_ENDIAN_Big << RADIO_PCNF1_ENDIAN_Pos) |
         (RADIO_PCNF1_WHITEEN_Disabled << RADIO_PCNF1_WHITEEN_Pos);
-    transmitHardwarePacket(wakePacket);
+    return wakePacket;
+  }
+
+  static void transmitPrepared(RadioPacketBuffer &buffer) {
+    transmitHardwarePacket(configureWake());
 
     configureRadio();
     transmitHardwarePacket(&buffer);

@@ -10,7 +10,7 @@ export default {
     zigbeeModel: ["GDANSK", "Inspire-Duo"],
     model: "GDANSK",
     vendor: "Inspire",
-    description: "Passerelle Zigbee pour deux plafonniers Inspire",
+    description: "GDANSK",
     extend: [
         deviceEndpoints({endpoints}),
         light({

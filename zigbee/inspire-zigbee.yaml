@@ -6,7 +6,12 @@ esphome:
   name: inspire-zigbee
 
 external_components:
-  - source: components
+  - source:
+      type: git
+      url: https://github.com/Minims/Inspire_Gateway.git
+      ref: main
+      path: zigbee/components
+    components: [inspire_tx]
 
 inspire_tx:
   id: radio_tx

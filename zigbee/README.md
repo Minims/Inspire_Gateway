@@ -1,6 +1,6 @@
 # Inspire-Duo sur nRF52840
 
-Le nRF52840 pilote les plafonniers directement, sans ESP32. ESPHome assure le démarrage et l’USB. Le composant local déclare deux lampes Zigbee auprès de ZBOSS avec les clusters On/Off, Level Control et Color Control.
+Le nRF52840 pilote les plafonniers directement, sans ESP32. ESPHome assure le démarrage et l’USB. Le composant `inspire_tx` déclare deux lampes Zigbee auprès de ZBOSS avec les clusters On/Off, Level Control et Color Control.
 
 | Pièce | Endpoint lampe | Endpoint Analog Output | Boutons Home Assistant |
 |---|---|---|---|
@@ -20,9 +20,11 @@ Modifier [inspire-zigbee.yaml](inspire-zigbee.yaml) puis recompiler. L’ordre d
 
 Une nouvelle télécommande nécessite ses dix trames dans [alex_remotes_frames.h](../nRF52840/src/protocols/alex_remotes_frames.h). Le composant arrête les émissions au démarrage si une commande manque.
 
-ESPHome produit le convertisseur associé dans `zigbee/.esphome/build/inspire-zigbee/inspire-duo.mjs`. Après un renommage, installer cette version dans Zigbee2MQTT et vérifier les automatisations Home Assistant qui utilisent les anciens noms.
+ESPHome produit le convertisseur associé dans `.esphome/build/inspire-zigbee/inspire-duo.mjs` à côté du YAML avec les chemins de compilation par défaut. Après un renommage, installer cette version dans Zigbee2MQTT et vérifier les automatisations Home Assistant qui utilisent les anciens noms.
 
 ## Installation
+
+Pour compiler hors du dépôt, copier uniquement [inspire-zigbee.yaml](inspire-zigbee.yaml) dans le dossier ESPHome. ESPHome récupère `inspire_tx`, les fichiers radio et le modèle de convertisseur depuis la branche `main` de [Minims/Inspire_Gateway](https://github.com/Minims/Inspire_Gateway). La première compilation nécessite un accès à GitHub. Pour tester une modification locale dans le dépôt, remplacer le bloc `external_components` par `external_components: [{source: components}]`.
 
 1. Installer [inspire-duo.mjs](inspire-duo.mjs) comme [convertisseur externe Zigbee2MQTT](https://www.zigbee2mqtt.io/advanced/more/external_converters.html) dans le répertoire `external_converters` du dossier de données. Le chargement du JavaScript externe doit être autorisé dans Zigbee2MQTT. Vérifier le chargement du convertisseur au démarrage.
 2. Sur le nice!nano avec bootloader Adafruit S140 v6, copier le fichier UF2 sur le volume du bootloader après un double reset. Si seul le port série apparaît, utiliser le téléversement ESPHome ci-dessous.

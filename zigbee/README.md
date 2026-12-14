@@ -1,4 +1,4 @@
-# Inspire-Duo sur nRF52840
+# Inspire GDANSK sur nRF52840
 
 Le nRF52840 pilote les plafonniers directement, sans ESP32. ESPHome assure le démarrage et l’USB. Le composant `inspire_tx` déclare deux lampes Zigbee auprès de ZBOSS avec les clusters On/Off, Level Control et Color Control.
 
@@ -28,7 +28,7 @@ Pour compiler hors du dépôt, copier uniquement [inspire-zigbee.yaml](inspire-z
 
 1. Installer [inspire-duo.mjs](inspire-duo.mjs) comme [convertisseur externe Zigbee2MQTT](https://www.zigbee2mqtt.io/advanced/more/external_converters.html) dans le répertoire `external_converters` du dossier de données. Le chargement du JavaScript externe doit être autorisé dans Zigbee2MQTT. Vérifier le chargement du convertisseur au démarrage.
 2. Sur le nice!nano avec bootloader Adafruit S140 v6, copier le fichier UF2 sur le volume du bootloader après un double reset. Si seul le port série apparaît, utiliser le téléversement ESPHome ci-dessous.
-3. Pour une première association, ouvrir l’appairage. Si l’ancienne passerelle `inspire-zigbee` est déjà associée, relancer l’interview Zigbee2MQTT pour actualiser les clusters et le modèle `Inspire-Duo`.
+3. Pour une première association, ouvrir l’appairage. Pour une passerelle déjà associée, mettre à jour le convertisseur puis le firmware et relancer l’interview Zigbee2MQTT. Le fabricant est `Inspire` et le modèle est `GDANSK`. Le convertisseur reconnaît aussi l’ancien modèle `Inspire-Duo`.
 4. Vérifier la présence de deux lampes et de huit boutons dans Home Assistant. Tester d’abord marche et arrêt sur chaque pièce, puis un curseur à la fois.
 
 Pour reconstruire et téléverser depuis la racine du dépôt avec ESPHome 2026.11.0, adapter le port USB puis exécuter les commandes suivantes.
@@ -52,6 +52,6 @@ La trame de `cellier_centre` est reconstruite à partir du bouton Centre du Dres
 
 Le convertisseur laisse Zigbee2MQTT suivre les consignes sans demander de rapports périodiques de luminosité ou de température. Le nRF a refusé la configuration du rapport de luminosité lors des essais. Une mise à jour de `last_seen` indique une communication Zigbee et ne signifie pas que la lampe a reçu une commande.
 
-Sur le clone nice!nano utilisé ici, le firmware maintient la sortie de la LED utilisateur P0.15 à zéro. Le chargeur et le bootloader peuvent piloter leurs propres indications lumineuses indépendamment de l’application.
+Le firmware maintient la LED utilisateur P0.15 éteinte. Sur [certains clones nice!nano](https://revspace.nl/NRF52840), la LED bleue clignote rapidement ou irrégulièrement en USB sans batterie. Si elle est reliée au chargeur, le firmware ne peut pas la couper.
 
 Le journal USB indique `Sent 150 frames` pour une rafale achevée. Une interruption après émission partielle annule le réglage de l’axe concerné. Le journal ne confirme pas la réception par la lampe.

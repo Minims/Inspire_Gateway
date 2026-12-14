@@ -29,7 +29,7 @@ inspire_tx:
 # Active-high user LED on the nice!nano clone.
 output:
   - platform: gpio
-    id: blue_led
+    id: user_led
     pin: P0.15
 
 nrf52:
@@ -44,8 +44,8 @@ logger:
 zigbee:
   id: zb
   router: false
-  manufacturer: Minims
-  model: Inspire-Duo
+  manufacturer: Inspire
+  model: GDANSK
 
 number:
   - platform: template

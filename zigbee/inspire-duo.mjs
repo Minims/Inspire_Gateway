@@ -7,10 +7,10 @@ const buttons = Object.fromEntries(names.flatMap((name, i) =>
     ["defaut", "lune", "cycle", "centre"].map((button, j) => [`${name}_${button}`, [3 + i, 5 + j]])));
 
 export default {
-    zigbeeModel: ["Inspire-Duo"],
-    model: "Inspire-Duo",
-    vendor: "Minims",
-    description: "Passerelle Inspire Duo",
+    zigbeeModel: ["GDANSK", "Inspire-Duo"],
+    model: "GDANSK",
+    vendor: "Inspire",
+    description: "Passerelle Zigbee pour deux plafonniers Inspire",
     extend: [
         deviceEndpoints({endpoints}),
         light({

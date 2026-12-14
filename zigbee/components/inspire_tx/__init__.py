@@ -89,7 +89,7 @@ async def to_code(config):
     for index, lamp in enumerate(config["lamps"]):
         name = f"inspire_lamp_{index}"
         if get_slot_index() != index:
-            raise cv.Invalid("Inspire-Duo requires Zigbee endpoints 1 and 2")
+            raise cv.Invalid("inspire_tx requires Zigbee endpoints 1 and 2")
         cg.add_global(cg.RawExpression(f"INSPIRE_LIGHT_ATTRIBUTES({name})"))
         cluster_list, clusters = zigbee_new_cluster_list(
             f"{name}_clusters",

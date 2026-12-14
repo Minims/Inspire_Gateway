@@ -1,18 +1,24 @@
 #pragma once
 #include "esphome/core/component.h"
-#include "commands.h"
+#include "light_attributes.h"
 
 namespace esphome::inspire_tx {
-
 
 class InspireTx : public Component {
  public:
   void setup() override;
   void loop() override;
-  bool power(Room room, bool on);
+  void bind_light(zigbee::ZigbeeComponent *zb, zb_af_endpoint_desc_t &descriptor, Profile profile);
   bool adjust(Room room, float code);
  protected:
-  bool enqueue(const uint8_t *frame);
+  void power(Room room, bool on);
+  bool enqueue(Command command);
+  Command next_frame();
+  Lamp lamps_[2];
+  zb_zcl_cvc_alarm_variables_t transitions_[2]{};
+  Axis *moving_{nullptr};
+  unsigned retries_{0};
+  unsigned next_lamp_{0};
   CommandQueue queue_;
   uint32_t next_command_ms_{0};
   bool active_{false};

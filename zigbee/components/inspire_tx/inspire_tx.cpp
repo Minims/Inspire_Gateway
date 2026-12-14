@@ -17,6 +17,7 @@ mpsl_timeslot_request_t first_slot{}, next_slot{};
 mpsl_timeslot_session_id_t session;
 mpsl_timeslot_signal_return_param_t result{};
 RadioPacketBuffer packet;
+const Profile *active_profile;
 std::atomic<bool> idle{false};
 unsigned sent;
 bool wake;
@@ -37,7 +38,7 @@ mpsl_timeslot_signal_return_param_t *signal_handler(mpsl_timeslot_session_id_t, 
     NRF_TIMER0->CC[0] = slot_us - 250;
     NRF_TIMER0->EVENTS_COMPARE[0] = 0;
     NRF_TIMER0->INTENSET = TIMER_INTENSET_COMPARE0_Msk;
-    Radio::configureRadio();
+    Radio::configureRadioFor(active_profile->address, active_profile->channel);
     wake = true;
     NRF_RADIO->INTENCLR = 0xffffffff;
     NRF_RADIO->INTENSET = RADIO_INTENSET_DISABLED_Msk;
@@ -50,7 +51,7 @@ mpsl_timeslot_signal_return_param_t *signal_handler(mpsl_timeslot_session_id_t, 
     NRF_RADIO->EVENTS_DISABLED = 0;
     if (wake) {
       wake = false;
-      Radio::configureRadio();
+      Radio::configureRadioFor(active_profile->address, active_profile->channel);
       Radio::startHardwarePacket(&packet);
       return &result;
     }
@@ -76,6 +77,15 @@ mpsl_timeslot_signal_return_param_t *signal_handler(mpsl_timeslot_session_id_t, 
 }  // namespace
 
 void InspireTx::setup() {
+  for (const auto &lamp : lamps_) {
+    for (unsigned action = 0; action < 10; ++action) {
+      if (frame_for(lamp.profile, action)) continue;
+      ESP_LOGE(TAG, "Missing action %u for remote %02X%02X%02X%02X", action, lamp.profile.remote[0],
+               lamp.profile.remote[1], lamp.profile.remote[2], lamp.profile.remote[3]);
+      this->mark_failed();
+      return;
+    }
+  }
   first_slot.request_type = MPSL_TIMESLOT_REQ_TYPE_EARLIEST;
   first_slot.params.earliest = {MPSL_TIMESLOT_HFCLK_CFG_XTAL_GUARANTEED,
                                 MPSL_TIMESLOT_PRIORITY_HIGH, slot_us, 200000};
@@ -93,8 +103,8 @@ void InspireTx::setup() {
   }
 }
 
-bool InspireTx::enqueue(const uint8_t *frame) {
-  if (this->is_failed() || !queue_.push(frame)) {
+bool InspireTx::enqueue(Command command) {
+  if (this->is_failed() || !queue_.push(command)) {
     ESP_LOGW(TAG, "RF command rejected");
     return false;
   }
@@ -102,26 +112,142 @@ bool InspireTx::enqueue(const uint8_t *frame) {
   return true;
 }
 
-bool InspireTx::power(Room room, bool on) { return enqueue(frame_for(room, on ? 0 : 1)); }
-bool InspireTx::adjust(Room room, float code) { return code == 0 || enqueue(adjustment(room, code)); }
+void InspireTx::bind_light(zigbee::ZigbeeComponent *zb, zb_af_endpoint_desc_t &descriptor, Profile profile) {
+  const uint8_t endpoint = descriptor.ep_id;
+  lamps_[endpoint - 1].profile = profile;
+  // ESPHome's generic endpoint leaves these empty, but ZBOSS needs a slot even at transition=0.
+  descriptor.cvc_alarm_count = 1;
+  descriptor.cvc_alarm_info = &transitions_[endpoint - 1];
+  Room room = endpoint == 1 ? Room::First : Room::Second;
+  // ZBOSS skips unchanged values. A physical remote may have changed the lamp.
+  static InspireTx *gateway = this;
+  descriptor.device_handler = [](zb_bufid_t buf) -> zb_uint8_t {
+    auto *hdr = ZB_BUF_GET_PARAM(buf, zb_zcl_parsed_hdr_t);
+    if (hdr->is_common_command || hdr->is_manuf_specific || hdr->cmd_direction != ZB_ZCL_FRAME_DIRECTION_TO_SRV)
+      return ZB_FALSE;
+    uint8_t ep = ZB_ZCL_PARSED_HDR_SHORT_DATA(hdr).dst_endpoint;
+    Room room = ep == 1 ? Room::First : Room::Second;
+    if (hdr->cluster_id == ZB_ZCL_CLUSTER_ID_ON_OFF && hdr->cmd_id <= ZB_ZCL_CMD_ON_OFF_ON_ID) {
+      auto *state = zb_zcl_get_attr_desc_a(ep, hdr->cluster_id, ZB_ZCL_CLUSTER_SERVER_ROLE,
+                                           ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID);
+      bool on = hdr->cmd_id == ZB_ZCL_CMD_ON_OFF_ON_ID;
+      if (state && ZB_ZCL_GET_ATTRIBUTE_VAL_8(state) == on)
+        gateway->defer([room, on]() { gateway->power(room, on); });
+    } else if (hdr->cluster_id == ZB_ZCL_CLUSTER_ID_COLOR_CONTROL &&
+               hdr->cmd_id == ZB_ZCL_CMD_COLOR_CONTROL_MOVE_TO_COLOR_TEMPERATURE && zb_buf_len(buf) >= 4) {
+      auto *data = static_cast<const uint8_t *>(zb_buf_begin(buf));
+      uint16_t value = data[0] | (data[1] << 8);
+      auto *temp = zb_zcl_get_attr_desc_a(ep, hdr->cluster_id, ZB_ZCL_CLUSTER_SERVER_ROLE,
+                                          ZB_ZCL_ATTR_COLOR_CONTROL_COLOR_TEMPERATURE_ID);
+      if (temp && ZB_ZCL_GET_ATTRIBUTE_VAL_16(temp) == value)
+        gateway->defer([room, value]() {
+          gateway->lamps_[unsigned(room)].temperature.set(value, cold_mireds, warm_mireds);
+        });
+    }
+    return ZB_FALSE;
+  };
+  zb->add_callback(endpoint, [this, room, endpoint](zb_bufid_t buf) {
+    auto *cb = ZB_BUF_GET_PARAM(buf, zb_zcl_device_callback_param_t);
+    auto &attr = cb->cb_param.set_attr_value_param;
+    if (cb->device_cb_id == ZB_ZCL_LEVEL_CONTROL_SET_VALUE_CB_ID ||
+        (cb->device_cb_id == ZB_ZCL_SET_ATTR_VALUE_CB_ID &&
+         attr.cluster_id == ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL &&
+         attr.attr_id == ZB_ZCL_ATTR_LEVEL_CONTROL_CURRENT_LEVEL_ID)) {
+      unsigned level = cb->device_cb_id == ZB_ZCL_LEVEL_CONTROL_SET_VALUE_CB_ID
+                           ? cb->cb_param.level_control_set_value_param.new_value : attr.values.data8;
+      // MoveToLevelWithOnOff updates OnOff directly, without a separate power callback.
+      auto *state = zb_zcl_get_attr_desc_a(endpoint, ZB_ZCL_CLUSTER_ID_ON_OFF,
+                                          ZB_ZCL_CLUSTER_SERVER_ROLE, ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID);
+      bool on = level && state && ZB_ZCL_GET_ATTRIBUTE_VAL_8(state);
+      this->defer([this, room, level, on]() {
+        auto &lamp = lamps_[unsigned(room)];
+        if (lamp.on != on) power(room, on);
+        if (level) lamp.brightness.set(level, 1, 254);
+      });
+    } else if (cb->device_cb_id == ZB_ZCL_SET_ATTR_VALUE_CB_ID &&
+               attr.cluster_id == ZB_ZCL_CLUSTER_ID_ON_OFF && attr.attr_id == ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID) {
+      bool on = attr.values.data8;
+      this->defer([this, room, on]() { power(room, on); });
+    } else if (cb->device_cb_id == ZB_ZCL_SET_ATTR_VALUE_CB_ID &&
+               attr.cluster_id == ZB_ZCL_CLUSTER_ID_COLOR_CONTROL &&
+               attr.attr_id == ZB_ZCL_ATTR_COLOR_CONTROL_COLOR_TEMPERATURE_ID) {
+      uint16_t value = attr.values.data16;
+      this->defer([this, room, value]() {
+        lamps_[unsigned(room)].temperature.set(value, cold_mireds, warm_mireds);
+      });
+    } else {
+      cb->status = RET_NOT_IMPLEMENTED;
+    }
+  });
+}
+
+void InspireTx::power(Room room, bool on) {
+  auto &lamp = lamps_[unsigned(room)];
+  if (!enqueue({&lamp.profile, frame_for(lamp.profile, on ? 0 : 1)})) return;
+  lamp.on = on;
+  if (!on) lamp.cancel();
+}
+
+bool InspireTx::adjust(Room room, float code) {
+  if (code == 0) return true;
+  auto &lamp = lamps_[unsigned(room)];
+  if (!enqueue({&lamp.profile, adjustment(lamp.profile, code)})) return false;
+  lamp.cancel();
+  return true;
+}
+
+Command InspireTx::next_frame() {
+  if (auto command = queue_.pop(); command.frame) return command;
+  for (unsigned i = 0; i < 2; ++i) {
+    unsigned index = next_lamp_;
+    next_lamp_ ^= 1;
+    auto &lamp = lamps_[index];
+    if (!lamp.on) continue;
+    for (Axis *axis : {&lamp.brightness, &lamp.temperature}) {
+      int direction = axis->direction();
+      if (!direction) continue;
+      unsigned action = axis == &lamp.brightness ? 2 : 4;
+      moving_ = axis;
+      axis->pending = direction;
+      return {&lamp.profile, frame_for(lamp.profile, action + (direction < 0))};
+    }
+  }
+  return {};
+}
 
 void InspireTx::loop() {
   const uint32_t now = millis();
   if (active_) {
     if (!idle.exchange(false)) return;
+    active_ = false;
+    cooling_down_ = true;
+    // Retry an unstarted press only. Replaying a partial burst can double a button action.
+    if (!sent && retries_ < 2 && (!moving_ || moving_->pending)) {
+      ++retries_;
+      next_command_ms_ = now + 30;
+      return;
+    }
+    retries_ = 0;
     if (sent != repeats)
       ESP_LOGW(TAG, "Burst interrupted after %u/%u frames", sent, repeats);
     else
       ESP_LOGI(TAG, "Sent %u frames", sent);
-    active_ = false;
-    cooling_down_ = true;
+    if (moving_) moving_->finish(sent == repeats);
+    moving_ = nullptr;
     next_command_ms_ = now + 150;
   }
   if (cooling_down_ && static_cast<int32_t>(now - next_command_ms_) < 0) return;
   cooling_down_ = false;
-  auto frame = queue_.pop();
-  if (!frame) return;
-  memcpy(packet.bytes, frame, Radio::RADIO_FRAME_BYTES);
+  if (moving_ && !moving_->pending) {
+    moving_ = nullptr;
+    retries_ = 0;
+  }
+  if (!retries_) {
+    auto command = next_frame();
+    if (!command.frame) return;
+    active_profile = command.profile;
+    memcpy(packet.bytes, command.frame, Radio::RADIO_FRAME_BYTES);
+  }
   sent = 0;
   idle.store(false);
   int err = MULTITHREADING_LOCK_ACQUIRE();
@@ -129,11 +255,12 @@ void InspireTx::loop() {
     err = mpsl_timeslot_request(session, &first_slot);
     MULTITHREADING_LOCK_RELEASE();
   }
-  if (err)
+  if (err) {
     ESP_LOGW(TAG, "Radio request failed: %d", err);
-  else {
+    idle.store(true);
+  } else {
     ESP_LOGI(TAG, "Requested radio slot");
-    active_ = true;
   }
+  active_ = true;
 }
 }  // namespace esphome::inspire_tx

@@ -61,10 +61,12 @@ struct Fcc2ano425w2r4gProtocol {
   }
 
   static void configureRadio() {
-    const uint8_t *address = radioAddress();
+    configureRadioFor(radioAddress(), RF_CHANNEL);
+  }
 
+  static void configureRadioFor(const uint8_t *address, uint8_t channel) {
     NRF_RADIO->MODE = RADIO_MODE_MODE_Nrf_1Mbit;
-    NRF_RADIO->FREQUENCY = RF_CHANNEL;
+    NRF_RADIO->FREQUENCY = channel;
     NRF_RADIO->TXPOWER = RADIO_TXPOWER_TXPOWER_Pos8dBm;
 
     // The IQ consensus has a 26-symbol alternating run at symbols 77..102.

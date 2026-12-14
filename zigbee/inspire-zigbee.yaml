@@ -1,17 +1,31 @@
+substitutions:
+  first_name: Cellier
+  second_name: Dressing
+
 esphome:
   name: inspire-zigbee
-  includes:
-    - ../nRF52840/src/protocols/alex_remotes_frames.h
-    - ../nRF52840/src/protocols/long_frame_actions.h
-    - ../nRF52840/src/protocols/long_frame_press_filter.h
-    - ../nRF52840/src/protocols/protocol_interface.h
-    - ../nRF52840/src/protocols/2ano4_25w2r4g.h
 
 external_components:
   - source: components
 
 inspire_tx:
   id: radio_tx
+  zigbee_id: zb
+  lamps:
+    - name: ${first_name}
+      remote_id: "C0D786D0"
+      channel: 7
+      address: "4E22C32B40"
+    - name: ${second_name}
+      remote_id: "70145359"
+      frequency: 2407 MHz
+      address: "4E22C32B40"
+
+# Active-high user LED on the nice!nano clone.
+output:
+  - platform: gpio
+    id: blue_led
+    pin: P0.15
 
 nrf52:
   board: adafruit_feather_nrf52840
@@ -25,53 +39,13 @@ logger:
 zigbee:
   id: zb
   router: false
-switch:
-  - platform: template
-    name: Cellier
-    id: lamp_cellier
-    zigbee_id: zb
-    restore_mode: DISABLED
-    assumed_state: true
-    turn_on_action:
-      - lambda: |-
-          if (id(radio_tx).power(inspire_tx::Room::Cellier, true))
-            id(lamp_cellier).publish_state(true);
-    turn_off_action:
-      - lambda: |-
-          if (id(radio_tx).power(inspire_tx::Room::Cellier, false))
-            id(lamp_cellier).publish_state(false);
-  - platform: template
-    name: Dressing
-    id: lamp_dressing
-    zigbee_id: zb
-    restore_mode: DISABLED
-    assumed_state: true
-    turn_on_action:
-      - lambda: |-
-          if (id(radio_tx).power(inspire_tx::Room::Dressing, true))
-            id(lamp_dressing).publish_state(true);
-    turn_off_action:
-      - lambda: |-
-          if (id(radio_tx).power(inspire_tx::Room::Dressing, false))
-            id(lamp_dressing).publish_state(false);
+  manufacturer: Minims
+  model: Inspire-Duo
 
 number:
   - platform: template
-    name: Cellier_commande
-    id: cellier_commande
-    zigbee_id: zb
-    min_value: 0
-    max_value: 7
-    step: 1
-    initial_value: 0
-    restore_value: false
-    optimistic: false
-    set_action:
-      - lambda: id(radio_tx).adjust(inspire_tx::Room::Cellier, x);
-      - lambda: id(cellier_commande).publish_state(0);
-  - platform: template
-    name: Dressing_commande
-    id: dressing_commande
+    name: ${first_name}_commande
+    id: first_command
     zigbee_id: zb
     min_value: 0
     max_value: 8
@@ -80,5 +54,18 @@ number:
     restore_value: false
     optimistic: false
     set_action:
-      - lambda: id(radio_tx).adjust(inspire_tx::Room::Dressing, x);
-      - lambda: id(dressing_commande).publish_state(0);
+      - lambda: id(radio_tx).adjust(inspire_tx::Room::First, x);
+      - lambda: id(first_command).publish_state(0);
+  - platform: template
+    name: ${second_name}_commande
+    id: second_command
+    zigbee_id: zb
+    min_value: 0
+    max_value: 8
+    step: 1
+    initial_value: 0
+    restore_value: false
+    optimistic: false
+    set_action:
+      - lambda: id(radio_tx).adjust(inspire_tx::Room::Second, x);
+      - lambda: id(second_command).publish_state(0);

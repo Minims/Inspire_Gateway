@@ -1,23 +1,55 @@
-# Cellier et Dressing en Zigbee
+# Inspire-Duo sur nRF52840
 
-Le nRF52840 nice!nano avec bootloader Adafruit S140 v6 rejoint ZHA ou Zigbee2MQTT comme périphérique Zigbee. Chaque pièce expose un interrupteur marche/arrêt et une commande numérique. Un bouton Home Assistant peut appeler `number.set_value` sur l'entité de la pièce avec le code voulu.
+Le nRF52840 pilote les plafonniers directement, sans ESP32. ESPHome assure le démarrage et l’USB. Le composant local déclare deux lampes Zigbee auprès de ZBOSS avec les clusters On/Off, Level Control et Color Control.
 
-| Code | Commande |
+| Pièce | Endpoint lampe | Endpoint Analog Output | Boutons Home Assistant |
+|---|---|---|---|
+| Cellier | 1 | 3 | Défaut, Lune, Cycle, Centre |
+| Dressing | 2 | 4 | Défaut, Lune, Cycle, Centre |
+
+## Personnaliser les deux lampes
+
+Modifier [inspire-zigbee.yaml](inspire-zigbee.yaml) puis recompiler. L’ordre dans `inspire_tx.lamps` détermine les endpoints. Les réglages s’appliquent à la radio Inspire, indépendamment du canal du réseau Zigbee.
+
+| Paramètre | Utilisation |
 |---|---|
-| 0 | Repos |
-| 1 / 2 | Luminosité + / − |
-| 3 / 4 | Plus chaud / plus froid |
-| 5 | Réglage par défaut |
-| 6 / 7 | Lune / cycle |
-| 8 | Bouton central supplémentaire du Dressing |
+| `name` | Modifier `first_name` et `second_name` dans les substitutions. Choisir deux noms distincts après conversion en minuscules sans accents. |
+| `channel` ou `frequency` | Renseigner un seul des deux. Le canal 7 correspond à `2407 MHz`. La fréquence vaut 2 400 MHz plus le canal entier de 0 à 83. |
+| `address` | Adresse matérielle sur cinq octets, par exemple `"4E22C32B40"`. Les trames enregistrées restent inchangées. |
+| `remote_id` | Identifiant sur quatre octets qui sélectionne les trames de la télécommande. Le Cellier utilise `"C0D786D0"` et le Dressing `"70145359"`. |
 
-Le firmware traite chaque écriture et accepte jusqu’à seize commandes en attente. Un créneau MPSL couvre le préambule et la trame d’une seule répétition. Une commande complète demande 150 répétitions. Une interruption de rafale est signalée dans le journal USB. L’interrupteur indique la dernière commande acceptée. Les plafonniers ne renvoient pas leur état et cette version écoute Zigbee entre les émissions Inspire.
+Une nouvelle télécommande nécessite ses dix trames dans [alex_remotes_frames.h](../nRF52840/src/protocols/alex_remotes_frames.h). Le composant arrête les émissions au démarrage si une commande manque.
 
-Depuis la racine du dépôt, avec ESPHome 2026.11.0 et un câble USB de données :
+ESPHome produit le convertisseur associé dans `zigbee/.esphome/build/inspire-zigbee/inspire-duo.mjs`. Après un renommage, installer cette version dans Zigbee2MQTT et vérifier les automatisations Home Assistant qui utilisent les anciens noms.
+
+## Installation
+
+1. Installer [inspire-duo.mjs](inspire-duo.mjs) comme [convertisseur externe Zigbee2MQTT](https://www.zigbee2mqtt.io/advanced/more/external_converters.html) dans le répertoire `external_converters` du dossier de données. Le chargement du JavaScript externe doit être autorisé dans Zigbee2MQTT. Vérifier le chargement du convertisseur au démarrage.
+2. Sur le nice!nano avec bootloader Adafruit S140 v6, copier le fichier UF2 sur le volume du bootloader après un double reset. Si seul le port série apparaît, utiliser le téléversement ESPHome ci-dessous.
+3. Pour une première association, ouvrir l’appairage. Si l’ancienne passerelle `inspire-zigbee` est déjà associée, relancer l’interview Zigbee2MQTT pour actualiser les clusters et le modèle `Inspire-Duo`.
+4. Vérifier la présence de deux lampes et de huit boutons dans Home Assistant. Tester d’abord marche et arrêt sur chaque pièce, puis un curseur à la fois.
+
+Pour reconstruire et téléverser depuis la racine du dépôt avec ESPHome 2026.11.0, adapter le port USB puis exécuter les commandes suivantes.
 
 ```sh
 esphome compile zigbee/inspire-zigbee.yaml
 esphome upload zigbee/inspire-zigbee.yaml --device /dev/cu.usbmodem1101
 ```
 
-Adapter le port série à la machine. Ouvrir l’appairage du coordinateur pour la première association. Le réseau est conservé au redémarrage. Pour revenir au montage C6, recharger le firmware Arduino du répertoire `nRF52840` via le bootloader.
+Pour revenir au montage C6, recharger le firmware Arduino du répertoire `nRF52840` via le bootloader.
+
+## Comportement des commandes
+
+Les valeurs affichées représentent les consignes. La radio Inspire ne fournit aucun retour d’état. Les trames capturées règlent chaque axe par appuis successifs. Le firmware suppose **10 intervalles** et une plage de **153 à 370 mireds** (environ 2 700 à 6 500 K). Ces hypothèses restent à mesurer sur les deux plafonniers. Les constantes sont dans [commands.h](components/inspire_tx/commands.h). Les deux télécommandes utilisent la trame `40 E0 28 A6 B3 65 0A FC` pour augmenter la luminosité et `66 0C 7F 15 4A B2 29 29` pour la diminuer.
+
+Le démarrage ne déclenche aucune émission Inspire. Au premier réglage de chaque axe, le firmware envoie dix appuis vers la butée la plus proche puis revient à la consigne. Compter environ 7 à 10 secondes par axe pour ce recalage, avec un passage visible par l’extrême. Les réglages suivants utilisent la différence estimée. Un nouveau déplacement du curseur remplace la cible précédente. L’arrêt ou un bouton annule les réglages en attente pour la pièce et invalide l’estimation. Après utilisation de la télécommande physique, éteindre puis rallumer depuis Zigbee et régler de nouveau les curseurs.
+
+Les boutons écrivent dans `presentValue` du cluster Analog Output. Les codes 5, 6, 7 et 8 correspondent à Défaut, Lune, Cycle et Centre. Les codes 1 à 4 restent utilisables pour les essais de luminosité +, luminosité −, plus chaud et plus froid. Le code 0 est neutre.
+
+La trame de `cellier_centre` est reconstruite à partir du bouton Centre du Dressing et des neuf commandes communes aux deux télécommandes. Son fonctionnement reste à vérifier sur le plafonnier du Cellier.
+
+Le convertisseur laisse Zigbee2MQTT suivre les consignes sans demander de rapports périodiques de luminosité ou de température. Le nRF a refusé la configuration du rapport de luminosité lors des essais. Une mise à jour de `last_seen` indique une communication Zigbee et ne signifie pas que la lampe a reçu une commande.
+
+Sur le clone nice!nano utilisé ici, le firmware maintient la sortie de la LED utilisateur P0.15 à zéro. Le chargeur et le bootloader peuvent piloter leurs propres indications lumineuses indépendamment de l’application.
+
+Le journal USB indique `Sent 150 frames` pour une rafale achevée. Une interruption après émission partielle annule le réglage de l’axe concerné. Le journal ne confirme pas la réception par la lampe.

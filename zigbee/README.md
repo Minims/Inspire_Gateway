@@ -31,7 +31,7 @@ To build outside this repository, copy only [inspire-zigbee.yaml](inspire-zigbee
 3. For initial pairing, enable joining. For an already paired gateway, update the converter, update the firmware, then run a Zigbee2MQTT interview. The manufacturer is `Inspire` and the model is `GDANSK`. The converter also recognizes the previous `Inspire-Duo` model.
 4. Check that Home Assistant exposes two lights and eight buttons. Test each room's on/off controls first, then one slider at a time.
 
-To rebuild and upload from the repository root with ESPHome 2026.11.0, adjust the USB port and run the following commands.
+To rebuild and upload from the repository root with ESPHome 2026.12.0 or later, adjust the USB port and run the following commands.
 
 ```sh
 esphome compile zigbee/inspire-zigbee.yaml
@@ -54,4 +54,6 @@ The converter lets Zigbee2MQTT track requested settings without configuring peri
 
 The firmware keeps the P0.15 user LED off. On [some nice!nano clones](https://revspace.nl/NRF52840), the blue LED flashes rapidly or irregularly when powered by USB without a battery. If it is connected to the charger, firmware cannot turn it off.
 
-The USB log prints `Sent 150 frames` for a completed burst. An interrupted partial transmission invalidates the affected axis estimate. The log does not confirm reception by the light.
+The nRF52840 shares its radio through MPSL. One press requests 150 normal-priority slots of up to 2.5 ms each. Within a group of 25 frames, starts are spaced 3.40625 ms apart on average. Five gaps of at least 7.7 ms give Zigbee time for a frame and an acknowledgement. The resulting burst lasts about 544 ms, followed by a 150 ms pause. This schedule needs validation on both lights under Zigbee traffic.
+
+The USB log prints `Sent 150 frames` for a completed burst. A request can be retried twice before the first data transmission starts. An interrupted partial transmission invalidates the affected axis estimate. The log does not confirm reception by the light.

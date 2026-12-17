@@ -8,7 +8,8 @@ class InspireTx : public Component {
  public:
   void setup() override;
   void loop() override;
-  void bind_light(zigbee::ZigbeeComponent *zb, zb_af_endpoint_desc_t &descriptor, Profile profile);
+  void bind_light(zb_af_endpoint_desc_t &descriptor, Profile profile);
+  void on_zcl_device_event(zb_bufid_t buf);
   bool adjust(Room room, float code);
  protected:
   void power(Room room, bool on);

@@ -7,10 +7,10 @@ import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components.zephyr import zephyr_add_prj_conf
 from esphome.components.zigbee import consume_endpoint
-from esphome.components.zigbee.const import ZigbeeComponent
-from esphome.components.zigbee.const_zephyr import CONF_ZIGBEE_ID
+from esphome.components.zigbee.const import CONF_ENDPOINT, CONF_ZIGBEE_ID, ZigbeeComponent
 from esphome.components.zigbee.zigbee_zephyr import (
     ZigbeeClusterDesc,
+    add_zcl_device_handler,
     get_slot_index,
     zigbee_new_cluster_list,
     zigbee_register_ep,
@@ -53,21 +53,27 @@ LAMP_SCHEMA = cv.All(
     }),
     cv.has_exactly_one_key("channel", "frequency"),
 )
+
+
+def reserve_lamp_endpoints(config):
+    for endpoint in (1, 2):
+        consume_endpoint({**config, CONF_ENDPOINT: endpoint})
+    return config
+
+
 CONFIG_SCHEMA = cv.All(
     cv.Schema({
         cv.GenerateID(): cv.declare_id(InspireTx),
         cv.Required(CONF_ZIGBEE_ID): cv.use_id(ZigbeeComponent),
         cv.Required("lamps"): cv.All(cv.ensure_list(LAMP_SCHEMA), cv.Length(min=2, max=2), validate_lamps),
     }).extend(cv.COMPONENT_SCHEMA),
-    consume_endpoint,
-    consume_endpoint,
+    reserve_lamp_endpoints,
 )
 
 
 async def to_code(config):
     zephyr_add_prj_conf("NRF_802154_SL", True)
     zephyr_add_prj_conf("MPSL_TIMESLOT_SESSION_COUNT", 1)
-    zb = await cg.get_variable(config[CONF_ZIGBEE_ID])
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     names = [lamp["name"] for lamp in config["lamps"]]
@@ -86,10 +92,8 @@ async def to_code(config):
         CORE.relative_build_path("inspire-duo.mjs"),
         re.sub(r"^const names = .*;$", f"const names = {json.dumps(names)};", converter, flags=re.M),
     )
-    for index, lamp in enumerate(config["lamps"]):
-        name = f"inspire_lamp_{index}"
-        if get_slot_index() != index:
-            raise cv.Invalid("inspire_tx requires Zigbee endpoints 1 and 2")
+    for endpoint, lamp in enumerate(config["lamps"], start=1):
+        name = f"inspire_lamp_{endpoint - 1}"
         cg.add_global(cg.RawExpression(f"INSPIRE_LIGHT_ATTRIBUTES({name})"))
         cluster_list, clusters = zigbee_new_cluster_list(
             f"{name}_clusters",
@@ -100,9 +104,12 @@ async def to_code(config):
             ],
         )
         # HA Color Temperature Light
-        zigbee_register_ep(f"{name}_ep", cluster_list, 3, clusters, index, "0x010C")
+        zigbee_register_ep(
+            f"{name}_ep", cluster_list, 3, clusters, get_slot_index(), endpoint, "0x010C"
+        )
+        await add_zcl_device_handler(config, var, endpoint)
         channel = lamp["channel"] if "channel" in lamp else int(lamp["frequency"] / 1_000_000) - 2400
         remote = ", ".join(map(str, bytes.fromhex(lamp["remote_id"])))
         address = ", ".join(map(str, bytes.fromhex(lamp["address"])))
         profile = cg.RawExpression(f"inspire_tx::Profile{{{{{remote}}}, {{{address}}}, {channel}}}")
-        cg.add(var.bind_light(zb, cg.RawExpression(f"{name}_ep"), profile))
+        cg.add(var.bind_light(cg.RawExpression(f"{name}_ep"), profile))
